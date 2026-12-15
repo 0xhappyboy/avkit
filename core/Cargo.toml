@@ -1,6 +1,6 @@
 [package]
 name = "avkit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 authors = ["happyboy <superhappyboy1995@gmail.com>"]
 description = "A Rust audio/video codec toolkit for parsing, demuxing, and decoding common formats into raw PCM and frames."
@@ -9,8 +9,10 @@ readme = "README.md"
 repository = "https://github.com/0xhappyboy/avkit"
 
 [dependencies]
-avkit_mp4 = { version = "0.1.0", path = "../crates/video/avkit_mp4", optional = true }
-avkit_mp3 = { version = "0.1.0", path = "../crates/audio/avkit_mp3", optional = true }
+# avkit_mp4 = { version = "0.1.0", path = "../crates/video/avkit_mp4", optional = true }
+avkit_mp4 = { version = "0.1.0", optional = true }
+# avkit_mp3 = { version = "0.1.0", path = "../crates/audio/avkit_mp3", optional = true }
+avkit_mp3 = { version = "0.1.0", optional = true }
 
 [features]
 default = ["mp3", "mp4"]
