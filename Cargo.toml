@@ -1,0 +1,16 @@
+[package]
+name = "avkit"
+version = "0.1.0"
+edition = "2024"
+authors = ["happyboy <superhappyboy1995@gmail.com>"]
+description = "A Rust audio/video codec toolkit for parsing, demuxing, and decoding common formats into raw PCM and frames."
+license = "AGPL-3.0"
+readme = "README.md"
+repository = "https://github.com/0xhappyboy/avkit"
+
+[dependencies]
+
+[features]
+default = ["mp3", "mp4"]
+mp3 = []
+mp4 = []
