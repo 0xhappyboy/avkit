@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "avkit"
+name = "avkit_mp3"
 version = "0.1.0"

@@ -1,0 +1,11 @@
+[package]
+name = "avkit_mp3"
+version = "0.1.0"
+edition = "2024"
+authors = ["happyboy <superhappyboy1995@gmail.com>"]
+description = "MP3 audio decoder for avkit - decode MP3 to raw PCM"
+license = "AGPL-3.0-only"
+readme = "README.md"
+keywords = ["mp3", "audio", "decoder", "pcm", "avkit"]
+
+[dependencies]
