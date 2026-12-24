@@ -1,7 +1,8 @@
 use super::types::*;
 use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+pub const MIN_H264_UNIT: &[u8] = &[0x00, 0x00, 0x00, 0x01];
 impl Mp4 {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, Mp4Error> {
         let file = File::open(path)?;
@@ -32,6 +33,90 @@ impl Mp4 {
             return Err(Mp4Error::MissingMoov);
         }
         Ok(mp4)
+    }
+    pub fn extract_frame<P: AsRef<Path>>(&self, path: P, frame_index: usize) -> Result<Vec<u8>, Mp4Error> {
+        let moov = self.moov.as_ref().ok_or(Mp4Error::MissingMoov)?;
+        let trak = moov.traks.first().ok_or(Mp4Error::InvalidData)?;
+        let stbl = trak.mdia.as_ref().and_then(|m| m.minf.as_ref()).and_then(|m| m.stbl.as_ref()).ok_or(Mp4Error::MissingStbl)?;
+        let stsz = stbl.stsz.as_ref().ok_or(Mp4Error::InvalidData)?;
+        if frame_index >= stsz.sample_count as usize {
+            return Err(Mp4Error::InvalidData);
+        }
+        let sample_size = if stsz.sample_size > 0 { stsz.sample_size as usize } else { stsz.entry_sizes.get(frame_index).copied().unwrap_or(0) as usize };
+        let mut file = File::open(path)?;
+        let sample_offset = self.find_sample_offset(&mut file, stbl, frame_index)?;
+        file.seek(SeekFrom::Start(sample_offset))?;
+        let mut data = vec![0u8; sample_size];
+        file.read_exact(&mut data)?;
+        Ok(data)
+    }
+    pub fn extract_frame_with_config<P: AsRef<Path>>(&self, path: P, frame_index: usize) -> Result<Vec<u8>, Mp4Error> {
+        let moov = self.moov.as_ref().ok_or(Mp4Error::MissingMoov)?;
+        let trak = moov.traks.first().ok_or(Mp4Error::InvalidData)?;
+        let stbl = trak.mdia.as_ref().and_then(|m| m.minf.as_ref()).and_then(|m| m.stbl.as_ref()).ok_or(Mp4Error::MissingStbl)?;
+        let stsd = stbl.stsd.as_ref().ok_or(Mp4Error::InvalidData)?;
+        let mut result = Vec::new();
+        for entry in &stsd.entries {
+            if let SampleEntry::Avc1 { avcc: Some(avcc), .. } = entry {
+                for sps in &avcc.sps {
+                    result.extend_from_slice(MIN_H264_UNIT);
+                    result.extend_from_slice(sps);
+                }
+                for pps in &avcc.pps {
+                    result.extend_from_slice(MIN_H264_UNIT);
+                    result.extend_from_slice(pps);
+                }
+            }
+        }
+        let frame_data = self.extract_frame(path, frame_index)?;
+        let annexb = self.convert_avcc_to_annexb(&frame_data)?;
+        result.extend_from_slice(&annexb);
+        Ok(result)
+    }
+    fn convert_avcc_to_annexb(&self, data: &[u8]) -> Result<Vec<u8>, Mp4Error> {
+        let mut result = Vec::new();
+        let mut i = 0;
+        while i + 4 <= data.len() {
+            let nal_len = u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as usize;
+            if i + 4 + nal_len > data.len() {
+                break;
+            }
+            result.extend_from_slice(MIN_H264_UNIT);
+            result.extend_from_slice(&data[i + 4..i + 4 + nal_len]);
+            i += 4 + nal_len;
+        }
+        Ok(result)
+    }
+    fn find_sample_offset(&self, _file: &mut File, stbl: &StblBox, sample_index: usize) -> Result<u64, Mp4Error> {
+        let stsc = stbl.stsc.as_ref().ok_or(Mp4Error::InvalidData)?;
+        let stco = stbl.stco.as_ref().ok_or(Mp4Error::InvalidData)?;
+        let stsz = stbl.stsz.as_ref().ok_or(Mp4Error::InvalidData)?;
+        let mut sample_count = 0usize;
+        for (chunk_idx, &chunk_offset) in stco.chunk_offsets.iter().enumerate() {
+            let samples_in_chunk = self.samples_per_chunk(stsc, chunk_idx as u32 + 1);
+            if sample_index < sample_count + samples_in_chunk as usize {
+                let offset_in_chunk = (sample_index - sample_count) as u64;
+                let mut pos = chunk_offset as u64;
+                for i in 0..offset_in_chunk as usize {
+                    let size = if stsz.sample_size > 0 { stsz.sample_size as u64 } else { stsz.entry_sizes.get(sample_count + i).copied().unwrap_or(0) as u64 };
+                    pos += size;
+                }
+                return Ok(pos);
+            }
+            sample_count += samples_in_chunk as usize;
+        }
+        Err(Mp4Error::InvalidData)
+    }
+    fn samples_per_chunk(&self, stsc: &StscBox, chunk_number: u32) -> u32 {
+        let mut result = 1;
+        for entry in &stsc.entries {
+            if entry.first_chunk <= chunk_number {
+                result = entry.samples_per_chunk;
+            } else {
+                break;
+            }
+        }
+        result
     }
 }
 pub fn print_mp4_info(mp4: &Mp4) {
